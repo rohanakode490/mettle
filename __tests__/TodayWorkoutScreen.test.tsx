@@ -136,7 +136,7 @@ describe('TodayWorkoutScreen Tests', () => {
     (queries.getRoutines as jest.Mock).mockResolvedValue(mockRoutines);
     (queries.getDayPlans as jest.Mock).mockResolvedValue([mockDayPlanMonday, mockDayPlanTuesday]);
     (queries.getSetLogs as jest.Mock).mockResolvedValue(mockSetLogs);
-    (queries.getLastSetLogForExercise as jest.Mock).mockResolvedValue(null);
+    (queries.getLastSessionSets as jest.Mock).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -307,10 +307,15 @@ describe('TodayWorkoutScreen Tests', () => {
     // 1. Mock a previous set log from last week of the same day
     const lastWeekWeight = '70';
     const lastWeekReps = '10';
-    (queries.getLastSetLogForExercise as jest.Mock).mockResolvedValue({
+    (queries.getLastSessionSets as jest.Mock).mockResolvedValue([{
       weightKg: parseFloat(lastWeekWeight),
       reps: parseInt(lastWeekReps, 10),
-    });
+      setType: 'work',
+    }, {
+      weightKg: parseFloat(lastWeekWeight),
+      reps: parseInt(lastWeekReps, 10),
+      setType: 'work',
+    }]);
 
     // Start with empty logs for today
     const todayLogs: any[] = [];
@@ -454,15 +459,31 @@ describe('TodayWorkoutScreen Tests', () => {
     expect(queries.deleteSetLog).toHaveBeenCalledWith(expect.anything(), loggedSetId2);
   });
 
-  test('getLastSetLogForExercise is queried with a cutoff timestamp to exclude current session logs', async () => {
+  test('each set row hints the same-position set from the last session', async () => {
+    (queries.getLastSessionSets as jest.Mock).mockResolvedValue([
+      { weightKg: 60, reps: 8, setType: 'work' },
+      { weightKg: 70, reps: 6, setType: 'work' },
+    ]);
+    (queries.getSetLogs as jest.Mock).mockResolvedValue([]);
+    await render(<TodayWorkoutScreen />);
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+    await act(async () => { fireEvent.press(screen.getByText('+ ADD EXTRA SET')); });
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+    expect(screen.queryAllByPlaceholderText('60').length).toBe(1);
+    expect(screen.queryAllByPlaceholderText('70').length).toBe(0 + 1);
+    expect(screen.queryAllByText('60 × 8').length).toBe(1);
+    expect(screen.queryAllByText('70 × 6').length).toBe(1);
+  });
+
+  test('getLastSessionSets is queried with a cutoff timestamp to exclude current session logs', async () => {
     await render(<TodayWorkoutScreen />);
 
     await act(async () => {
       // Flush database load
     });
 
-    expect(queries.getLastSetLogForExercise).toHaveBeenCalled();
-    const calls = (queries.getLastSetLogForExercise as jest.Mock).mock.calls;
+    expect(queries.getLastSessionSets).toHaveBeenCalled();
+    const calls = (queries.getLastSessionSets as jest.Mock).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     expect(typeof calls[0][2]).toBe('number');
   });

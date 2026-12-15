@@ -33,7 +33,7 @@ import {
   insertSetLog,
   updateSetLog,
   deleteSetLog,
-  getLastSetLogForExercise,
+  getLastSessionSets,
   createRoutine,
   deleteRoutine,
   getExercises,
@@ -53,8 +53,6 @@ interface SetRowItem {
   weightKg: string;
   reps: string;
   isLogged: boolean;
-  previousWeightKg?: string;
-  previousReps?: string;
   // Track original values to determine if modified when clicking checkmark
   originalWeightKg?: string;
   originalReps?: string;
@@ -67,11 +65,16 @@ interface ExerciseWorkoutState {
   targetReps: string;
   supersetId?: string;
   sets: SetRowItem[];
+  previousSets: Awaited<ReturnType<typeof getLastSessionSets>>;
   isOpen: boolean;
 }
 
-function generateTempId(exPlanId: string, index: number) {
-  return `temp-${exPlanId}-${index}-${Math.floor(Math.random() * 1000000000).toString(36)}`;
+// Hint for a row = the same-type set at the same position in the last session.
+function previousFor(ex: ExerciseWorkoutState, setIdx: number) {
+  const type = ex.sets[setIdx].setType;
+  const n = ex.sets.slice(0, setIdx).filter(s => s.setType === type).length;
+  const p = ex.previousSets.filter(s => s.setType === type)[n];
+  return p ? { weight: formatWeight(p.weightKg), reps: String(p.reps) } : undefined;
 }
 
 function generateExPlanId() {
@@ -209,9 +212,7 @@ function getStartOfTargetDay(dayIndex: number): number {
             );
 
             // Fetch last completed set log for history hint (before the target day)
-            const lastLog = await getLastSetLogForExercise(db, exPlan.name, startOfTargetDay);
-            const prevWeight = lastLog ? formatWeight(lastLog.weightKg) : undefined;
-            const prevReps = lastLog ? String(lastLog.reps) : undefined;
+            const previousSets = await getLastSessionSets(db, exPlan.name, startOfTargetDay);
 
             const sets: SetRowItem[] = [];
             const isCompleted = completedExKeys.includes(exPlan.id);
@@ -228,8 +229,6 @@ function getStartOfTargetDay(dayIndex: number): number {
                   weightKg: formatWeight(log.weightKg),
                   reps: String(log.reps),
                   isLogged: true,
-                  previousWeightKg: prevWeight,
-                  previousReps: prevReps,
                   originalWeightKg: formatWeight(log.weightKg),
                   originalReps: String(log.reps),
                 });
@@ -240,8 +239,6 @@ function getStartOfTargetDay(dayIndex: number): number {
                   weightKg: '',
                   reps: '',
                   isLogged: false,
-                  previousWeightKg: prevWeight,
-                  previousReps: prevReps,
                 });
               }
             }
@@ -253,6 +250,7 @@ function getStartOfTargetDay(dayIndex: number): number {
               targetReps: exPlan.targetReps,
               supersetId: exPlan.supersetId,
               sets,
+              previousSets,
               isOpen: true,
             });
           }
@@ -283,78 +281,8 @@ function getStartOfTargetDay(dayIndex: number): number {
     try {
       haptics.triggerLight();
       await safeStorage.setItem(ACTIVE_ROUTINE_KEY, routine.id);
-      setSelectedRoutine(routine);
       setRoutineModalVisible(false);
-      
-      const plans = await getDayPlans(db, routine.id);
-      setAllDayPlans(plans);
-      
-      const targetPlanDayIndex = customPlanDayIndex !== null ? customPlanDayIndex : selectedDayIndex;
-      const planForDay = plans.find(p => p.dayIndex === targetPlanDayIndex) || null;
-      setDayPlan(planForDay);
-
-      if (planForDay && !planForDay.isRest) {
-        const startOfWeek = getStartOfCurrentWeek();
-        const startOfTargetDay = getStartOfTargetDay(targetPlanDayIndex);
-
-        const allLogsForDay = await getSetLogs(db, routine.id, selectedDayIndex);
-        const todayLogs = allLogsForDay.filter(log => log.timestamp >= startOfWeek);
-        const exerciseStates: ExerciseWorkoutState[] = [];
-        
-        for (const exPlan of planForDay.exercisePlans) {
-          const targetSetsNum = parseInt(exPlan.targetSets, 10) || 3;
-          const exLogsToday = todayLogs.filter(
-            log => log.exerciseName.toLowerCase() === exPlan.name.toLowerCase()
-          );
-
-          const lastLog = await getLastSetLogForExercise(db, exPlan.name, startOfTargetDay);
-          const prevWeight = lastLog ? formatWeight(lastLog.weightKg) : undefined;
-          const prevReps = lastLog ? String(lastLog.reps) : undefined;
-
-          const sets: SetRowItem[] = [];
-          const totalSetsToShow = Math.max(targetSetsNum, exLogsToday.length);
-
-          for (let i = 0; i < totalSetsToShow; i++) {
-            if (i < exLogsToday.length) {
-              const log = exLogsToday[i];
-              sets.push({
-                id: log.id,
-                setType: log.setType,
-                weightKg: formatWeight(log.weightKg),
-                reps: String(log.reps),
-                isLogged: true,
-                previousWeightKg: prevWeight,
-                previousReps: prevReps,
-                originalWeightKg: formatWeight(log.weightKg),
-                originalReps: String(log.reps),
-              });
-            } else {
-              sets.push({
-                id: generateTempId(exPlan.id, i),
-                setType: 'work',
-                weightKg: '',
-                reps: '',
-                isLogged: false,
-                previousWeightKg: prevWeight,
-                previousReps: prevReps,
-              });
-            }
-          }
-
-          exerciseStates.push({
-            id: exPlan.id,
-            name: exPlan.name,
-            targetSets: targetSetsNum,
-            targetReps: exPlan.targetReps,
-            supersetId: exPlan.supersetId,
-            sets,
-            isOpen: true,
-          });
-        }
-        setExercises(exerciseStates);
-      } else {
-        setExercises([]);
-      }
+      await loadWorkoutData({ silent: true });
     } catch (err) {
       console.error('Error selecting routine:', err);
     }
@@ -527,8 +455,6 @@ function getStartOfTargetDay(dayIndex: number): number {
                   weightKg: '',
                   reps: '',
                   isLogged: false,
-                  previousWeightKg: ex.sets[0]?.previousWeightKg,
-                  previousReps: ex.sets[0]?.previousReps,
                 });
               }
               next[exIndex].sets = currentSets;
@@ -638,8 +564,6 @@ function getStartOfTargetDay(dayIndex: number): number {
               weightKg: '',
               reps: '',
               isLogged: false,
-              previousWeightKg: ex.sets[0]?.previousWeightKg,
-              previousReps: ex.sets[0]?.previousReps,
             });
           }
 
@@ -657,8 +581,9 @@ function getStartOfTargetDay(dayIndex: number): number {
           if (set.isLogged) {
             hasAnyValidSet = true;
           } else {
-            const wVal = set.weightKg || set.previousWeightKg || '';
-            const rVal = set.reps || set.previousReps || '';
+            const prev = previousFor(ex, i);
+            const wVal = set.weightKg || prev?.weight || '';
+            const rVal = set.reps || prev?.reps || '';
             const w = parseFloat(wVal);
             const r = parseInt(rVal, 10);
 
@@ -716,11 +641,6 @@ function getStartOfTargetDay(dayIndex: number): number {
     setExercises(prev => {
       const next = [...prev];
       const ex = next[exIndex];
-      
-      // Get previous hints if available
-      const firstSet = ex.sets[0];
-      const prevWeight = firstSet?.previousWeightKg;
-      const prevReps = firstSet?.previousReps;
 
       ex.sets.push({
         id: `temp-${ex.id}-extra-${Math.random().toString(36).substr(2, 9)}`,
@@ -728,8 +648,6 @@ function getStartOfTargetDay(dayIndex: number): number {
         weightKg: '',
         reps: '',
         isLogged: false,
-        previousWeightKg: prevWeight,
-        previousReps: prevReps,
       });
       return next;
     });
@@ -1281,6 +1199,8 @@ function getStartOfTargetDay(dayIndex: number): number {
                               </Pressable>
                             );
 
+                            const prev = previousFor(ex, setIdx);
+
                             // Type badges
                             const renderTypeBadge = () => {
                               let text = 'S';
@@ -1323,15 +1243,15 @@ function getStartOfTargetDay(dayIndex: number): number {
                                     {renderTypeBadge()}
                                   </View>
                                   <Text style={[styles.cellPrev, styles.prevHintText, { color: theme.textSecondary }]}>
-                                    {set.previousWeightKg && set.previousReps
-                                      ? `${set.previousWeightKg} × ${set.previousReps}`
+                                    {prev
+                                      ? `${prev.weight} × ${prev.reps}`
                                       : '—'}
                                   </Text>
                                   
                                   <TextInput
                                     value={set.weightKg}
                                     onChangeText={(val) => handleInputChange(exIdx, setIdx, 'weightKg', val)}
-                                    placeholder={set.previousWeightKg || '0'}
+                                    placeholder={prev?.weight || '0'}
                                     placeholderTextColor={theme.textSecondary + '66'}
                                     keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                                     inputMode="decimal"
@@ -1347,7 +1267,7 @@ function getStartOfTargetDay(dayIndex: number): number {
                                   <TextInput
                                     value={set.reps}
                                     onChangeText={(val) => handleInputChange(exIdx, setIdx, 'reps', val)}
-                                    placeholder={set.previousReps || '0'}
+                                    placeholder={prev?.reps || '0'}
                                     placeholderTextColor={theme.textSecondary + '66'}
                                     keyboardType={Platform.OS === 'ios' ? 'number-pad' : 'numeric'}
                                     inputMode="numeric"

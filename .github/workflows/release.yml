@@ -31,6 +31,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Bump Android versionCode
+        run: jq '.expo.android.versionCode = ${{ github.run_number }}' app.json > app.json.tmp && mv app.json.tmp app.json
+
       - name: Generate Android project
         run: npx expo prebuild --platform android --clean --no-install
 

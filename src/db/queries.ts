@@ -199,28 +199,25 @@ export async function deleteSetLog(
   await db.runAsync('DELETE FROM set_logs WHERE id = ?', [id]);
 }
 
-export async function getLastSetLogForExercise(
+/** All sets of the most recent day (before `beforeTimestamp`) on which the exercise was logged, in order. */
+export async function getLastSessionSets(
   db: SQLiteDatabase,
   exerciseName: string,
-  beforeTimestamp?: number
-): Promise<{ weightKg: number; reps: number } | null> {
-  let result;
-  if (beforeTimestamp !== undefined) {
-    result = await db.getFirstAsync<{ weight_kg: number; reps: number }>(
-      'SELECT weight_kg, reps FROM set_logs WHERE exercise_name = ? AND timestamp < ? ORDER BY timestamp DESC LIMIT 1',
-      [exerciseName, beforeTimestamp]
-    );
-  } else {
-    result = await db.getFirstAsync<{ weight_kg: number; reps: number }>(
-      'SELECT weight_kg, reps FROM set_logs WHERE exercise_name = ? ORDER BY timestamp DESC LIMIT 1',
-      [exerciseName]
-    );
-  }
-  if (!result) return null;
-  return {
-    weightKg: storedToWeight(result.weight_kg),
-    reps: result.reps,
-  };
+  beforeTimestamp: number = Date.now()
+): Promise<{ weightKg: number; reps: number; setType: SetLog['setType'] }[]> {
+  const last = await db.getFirstAsync<{ timestamp: number }>(
+    'SELECT timestamp FROM set_logs WHERE exercise_name = ? AND timestamp < ? ORDER BY timestamp DESC LIMIT 1',
+    [exerciseName, beforeTimestamp]
+  );
+  if (!last) return [];
+  const d = new Date(last.timestamp);
+  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const rows = await db.getAllAsync<{ weight_kg: number; reps: number; set_type: SetLog['setType'] }>(
+    'SELECT weight_kg, reps, set_type FROM set_logs WHERE exercise_name = ? AND timestamp >= ? AND timestamp < ? ORDER BY timestamp ASC',
+    [exerciseName, dayStart, dayEnd]
+  );
+  return rows.map(r => ({ weightKg: storedToWeight(r.weight_kg), reps: r.reps, setType: r.set_type }));
 }
 
 // --- Backup & Restore ---
