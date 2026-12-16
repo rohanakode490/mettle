@@ -39,3 +39,33 @@ if (fs.existsSync(gradlePropertiesPath)) {
   fs.writeFileSync(gradlePropertiesPath, props, 'utf8');
   console.log('Patched android/gradle.properties successfully.');
 }
+
+// 3. Sign release builds with the permanent keystore (decoded to android/app/release.keystore by CI).
+// Without this Android rejects updates: the debug keystore is regenerated on every prebuild.
+const appGradlePath = path.join(rootDir, 'android', 'app', 'build.gradle');
+if (fs.existsSync(appGradlePath)) {
+  for (const v of ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']) {
+    if (!process.env[v]) throw new Error(`${v} is not set; refusing to build a debug-signed release APK.`);
+  }
+  if (!fs.existsSync(path.join(rootDir, 'android', 'app', 'release.keystore'))) {
+    throw new Error('android/app/release.keystore is missing; refusing to build a debug-signed release APK.');
+  }
+  let gradle = fs.readFileSync(appGradlePath, 'utf8');
+  if (!gradle.includes('signingConfigs.release')) {
+    gradle = gradle.replace(
+      'signingConfigs {\n',
+      `signingConfigs {
+        release {
+            storeFile file('release.keystore')
+            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('ANDROID_KEY_ALIAS')
+            keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+        }
+`
+    );
+    const patched = gradle.replace(/(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/, '$1signingConfig signingConfigs.release');
+    if (patched === gradle) throw new Error('Could not find the release signingConfig in android/app/build.gradle.');
+    fs.writeFileSync(appGradlePath, patched, 'utf8');
+    console.log('Patched android/app/build.gradle release signing successfully.');
+  }
+}
