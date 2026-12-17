@@ -41,9 +41,12 @@ if (fs.existsSync(gradlePropertiesPath)) {
 }
 
 // 3. Sign release builds with the permanent keystore (decoded to android/app/release.keystore by CI).
-// Without this Android rejects updates: the debug keystore is regenerated on every prebuild.
+// Without secrets the APK keeps Expo's template debug key, which is public but the same on every build.
+// Moving to the permanent key requires one uninstall on each phone.
 const appGradlePath = path.join(rootDir, 'android', 'app', 'build.gradle');
-if (fs.existsSync(appGradlePath)) {
+if (!process.env.ANDROID_KEYSTORE_PASSWORD) {
+  console.warn('ANDROID_KEYSTORE_PASSWORD is not set; signing the release APK with the template debug key.');
+} else if (fs.existsSync(appGradlePath)) {
   for (const v of ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']) {
     if (!process.env[v]) throw new Error(`${v} is not set; refusing to build a debug-signed release APK.`);
   }
