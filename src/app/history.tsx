@@ -366,67 +366,74 @@ export default function HistoryScreen() {
                   {/* Weekday Names Header */}
                   <View style={styles.weekdayHeaderRow}>
                     {WEEKDAY_NAMES.map(name => (
-                      <Text key={name} style={[styles.weekdayHeaderText, { color: theme.textSecondary }]}>
-                        {name}
-                      </Text>
+                      <View key={name} style={styles.daySlot}>
+                        <Text style={[styles.weekdayHeaderText, { color: theme.textSecondary }]}>
+                          {name}
+                        </Text>
+                      </View>
                     ))}
                   </View>
 
                   {/* Month Grid Cells */}
                   <View style={styles.gridContainer}>
-                    {calendarGrid.map((dayItem) => {
-                      const dayLogs = workoutLogsByDate[dayItem.dateKey] || [];
-                      const hasWorkout = dayLogs.length > 0;
-                      const isPlannedRest = plannedRestDays.has(dayItem.dayOfWeek);
-                      const isSelected = dayItem.dateKey === selectedDateKey;
+                    {Array.from({ length: calendarGrid.length / 7 }, (_, week) => (
+                      <View key={week} style={styles.weekRow}>
+                        {calendarGrid.slice(week * 7, week * 7 + 7).map((dayItem) => {
+                          const dayLogs = workoutLogsByDate[dayItem.dateKey] || [];
+                          const hasWorkout = dayLogs.length > 0;
+                          const isPlannedRest = plannedRestDays.has(dayItem.dayOfWeek);
+                          const isSelected = dayItem.dateKey === selectedDateKey;
 
-                      return (
-                        <Pressable
-                          key={dayItem.dateKey}
-                          onPress={() => {
-                            setSelectedDateKey(dayItem.dateKey);
-                            haptics.triggerLight();
-                          }}
-                          style={[
-                            styles.dayCell,
-                            !dayItem.isCurrentMonth && { opacity: 0.3 },
-                            isSelected && [
-                              styles.dayCellSelected,
-                              { borderColor: theme.brandAccent, backgroundColor: theme.brandAccent + '18' },
-                            ],
-                            dayItem.isToday && !isSelected && [
-                              styles.dayCellToday,
-                              { borderColor: theme.textSecondary + '44' },
-                            ],
-                          ]}>
-                          <Text
-                            style={[
-                              styles.dayNumberText,
-                              {
-                                color: isSelected
-                                  ? theme.brandAccent
-                                  : dayItem.isToday
-                                  ? theme.text
-                                  : theme.textSecondary,
-                                fontWeight: (isSelected || dayItem.isToday || hasWorkout) ? 'bold' : 'normal',
-                              },
-                            ]}>
-                            {dayItem.dayNumber}
-                          </Text>
+                          return (
+                            <View key={dayItem.dateKey} style={styles.daySlot}>
+                              <Pressable
+                                onPress={() => {
+                                  setSelectedDateKey(dayItem.dateKey);
+                                  haptics.triggerLight();
+                                }}
+                                style={[
+                                  styles.dayCell,
+                                  !dayItem.isCurrentMonth && { opacity: 0.3 },
+                                  isSelected && [
+                                    styles.dayCellSelected,
+                                    { borderColor: theme.brandAccent, backgroundColor: theme.brandAccent + '18' },
+                                  ],
+                                  dayItem.isToday && !isSelected && [
+                                    styles.dayCellToday,
+                                    { borderColor: theme.textSecondary + '44' },
+                                  ],
+                                ]}>
+                                <Text
+                                  style={[
+                                    styles.dayNumberText,
+                                    {
+                                      color: isSelected
+                                        ? theme.brandAccent
+                                        : dayItem.isToday
+                                        ? theme.text
+                                        : theme.textSecondary,
+                                      fontWeight: (isSelected || dayItem.isToday || hasWorkout) ? 'bold' : 'normal',
+                                    },
+                                  ]}>
+                                  {dayItem.dayNumber}
+                                </Text>
 
-                          {/* Status Indicators */}
-                          <View style={styles.cellIndicatorContainer}>
-                            {hasWorkout ? (
-                              <View style={[styles.workoutDot, { backgroundColor: theme.brandAccent }]}>
-                                <Text style={styles.workoutDotText}>{dayLogs.length}</Text>
-                              </View>
-                            ) : isPlannedRest && dayItem.isCurrentMonth ? (
-                              <View style={[styles.restDot, { backgroundColor: theme.textSecondary + '33' }]} />
-                            ) : null}
-                          </View>
-                        </Pressable>
-                      );
-                    })}
+                                {/* Status Indicators */}
+                                <View style={styles.cellIndicatorContainer}>
+                                  {hasWorkout ? (
+                                    <View style={[styles.workoutDot, { backgroundColor: theme.brandAccent }]}>
+                                      <Text style={styles.workoutDotText}>{dayLogs.length}</Text>
+                                    </View>
+                                  ) : isPlannedRest && dayItem.isCurrentMonth ? (
+                                    <View style={[styles.restDot, { backgroundColor: theme.textSecondary + '33' }]} />
+                                  ) : null}
+                                </View>
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ))}
                   </View>
 
                   {/* Calendar Legend */}
@@ -777,24 +784,28 @@ const styles = StyleSheet.create({
   },
   weekdayHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
     paddingVertical: Spacing.one,
   },
   weekdayHeaderText: {
     fontSize: 10,
     fontWeight: 'bold',
-    width: 38,
     textAlign: 'center',
     letterSpacing: 0.5,
   },
   gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-around',
     rowGap: Spacing.one,
   },
+  weekRow: {
+    flexDirection: 'row',
+  },
+  // Header and days share this, so columns line up at any screen width.
+  daySlot: {
+    flex: 1,
+    alignItems: 'center',
+  },
   dayCell: {
-    width: 38,
+    width: '100%',
+    maxWidth: 38,
     height: 48,
     borderRadius: 8,
     justifyContent: 'center',
